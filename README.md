@@ -1,8 +1,23 @@
-# iceberg-migrate
+<h1 align="center">iceberg-migrate</h1>
 
-**Rewrite Apache Iceberg metadata paths after a data migration — without a JVM.**
+<p align="center">
+  <strong>Rewrite Apache Iceberg metadata paths after a data migration — without a JVM.</strong>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-F59E0B?style=flat-square" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-%E2%89%A53.10-3776AB?style=flat-square" alt="Python ≥3.10">
+  <img src="https://img.shields.io/badge/JVM-not_required-2BB3A3?style=flat-square" alt="No JVM required">
+  <img src="https://img.shields.io/badge/Iceberg-v1_%C2%B7_v2_%C2%B7_v3-5AA9FF?style=flat-square" alt="Iceberg v1 v2 v3">
+  <img src="https://img.shields.io/badge/verified-Athena_%C2%B7_Glue_%C2%B7_EMR-22D3EE?style=flat-square" alt="Verified on Athena, Glue, EMR">
+  <img src="https://img.shields.io/badge/PRs-welcome-B98CF0?style=flat-square" alt="PRs welcome">
+</p>
 
 A pure-Python CLI that fixes stale paths in Iceberg table metadata after data has landed on AWS S3. Runs in seconds, not minutes. No Spark cluster. No JVM. Drop it into any post-sync pipeline.
+
+<p align="center">
+  <img src="docs/architecture.png" width="900" alt="iceberg-migrate flow: source catalogs → S3 (stale metadata) → iceberg-migrate (discover, rewrite, validate, write, register) → Glue Catalog → Athena / Glue / EMR">
+</p>
 
 ---
 
@@ -73,7 +88,7 @@ The tool is source-agnostic. It handles whatever the source catalog wrote:
 | Java catalogs (Glue, Nessie, Polaris, etc.) | Plain JSON | `deflate` | ✅ |
 | Hadoop filesystem | Plain JSON | any | ✅ |
 
-Compression is detected from the filename extension, not file magic bytes. Avro codec is preserved exactly on round-trip — the tool never silently recompress or decompress Avro manifests.
+Compression is detected from the filename extension, not file magic bytes. Avro codec is preserved exactly on round-trip — the tool never silently recompresses or decompresses Avro manifests.
 
 ---
 
@@ -219,13 +234,9 @@ src/iceberg_migrate/
 ├── writer/                  # Bottom-up S3 writer
 ├── catalog/                 # Pluggable catalog registration (Glue, REST)
 └── output/                  # Rich human + JSON output
-
-infra/
-├── docker-compose.yml       # Local Lakekeeper, MinIO, HMS, seed containers
-├── spark_jobs/              # PySpark verification scripts (Glue ETL + EMR)
-├── terraform/               # AWS infra (S3, Glue DB, Athena, EMR app, Lambda)
-└── terraform/sandbox/       # Throwaway no-egress VPC for the Lambda release gate
 ```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module-by-module design and [docs/adr/](docs/adr/) for the decisions behind it.
 
 ---
 
@@ -234,12 +245,18 @@ infra/
 ```bash
 just test           # Unit tests (fast, no Docker)
 just check          # Lint + types + unit tests
-just seed-all       # Seed MinIO with test tables (requires Docker)
-just test-local     # Integration tests against local Docker stack
 ```
+
+Tests use `moto` to mock S3 and Glue — no AWS account or cluster required.
+
+---
+
+## Contributing
+
+Contributions are welcome — issues, PRs, and discussions all help. Please run `just check` before opening a PR. For anything non-trivial, open an issue first so we can agree on the approach.
 
 ---
 
 ## License
 
-MIT
+[MIT](LICENSE) © SparkLabX

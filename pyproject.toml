@@ -2,6 +2,9 @@
 name = "iceberg-migrate"
 version = "0.1.0"
 description = "Rewrite Apache Iceberg (v2/v3) metadata paths after data migration to AWS S3 and register in Glue Catalog"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "boto3>=1.24.59",

@@ -185,37 +185,9 @@ Returns `{"status": "success", ...}` on success; raises (Lambda `FunctionError`)
 
 ## What Happens Under the Hood
 
-```
-S3 (original metadata)
-  │
-  ▼ Discovery
-    Finds latest metadata.json, decompresses if .gz,
-    loads manifest lists + manifests, captures Avro codec per file
-  │
-  ▼ Full graph loading
-    Loads ALL snapshots — not just the current one.
-    Historical snapshots reference old paths too.
-  │
-  ▼ Format-version gate
-    Rejects format-version >= 4 before any writes.
-  │
-  ▼ Path rewriting
-    metadata.json   → location, snapshot manifest-list paths
-    manifest lists  → manifest_path records
-    manifests       → file_path, referenced_data_file, deletion vectors
-  │
-  ▼ Validation
-    Structural check + residual prefix scan + manifest count match
-  │
-  ▼ Write (bottom-up)
-    manifests first → manifest lists → metadata.json last
-    Writes to _migrated/ — originals untouched
-    Strips .gz from output keys (Athena reads extension, not magic bytes)
-  │
-  ▼ Glue registration
-    Creates or updates Glue table with table_type=ICEBERG,
-    metadata_location pointing to _migrated/
-```
+<p align="center">
+  <img src="docs/under-the-hood.png" width="480" alt="Under the hood: S3 original metadata → Discovery → Full graph loading → Format-version gate → Path rewriting → Validation → Write (bottom-up) → Glue registration → _migrated/ + Glue table">
+</p>
 
 **Non-destructive by design.** Migrated metadata lives in `_migrated/` alongside the original. Sync tools can overwrite the original metadata on the next run without affecting the migrated copy.
 

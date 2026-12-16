@@ -1,4 +1,4 @@
-module github.com/sparklabx/iceberg-metadata-migration/go
+module github.com/sparklabx/iceberg-metadata-migration
 
 go 1.27.2
 

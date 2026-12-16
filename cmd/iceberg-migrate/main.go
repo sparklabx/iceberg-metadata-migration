@@ -14,7 +14,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
-	"github.com/sparklabx/iceberg-metadata-migration/go/internal/migrate"
+	"github.com/sparklabx/iceberg-metadata-migration/internal/migrate"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

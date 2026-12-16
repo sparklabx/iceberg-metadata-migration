@@ -2,9 +2,9 @@ package migrate
 
 // Avro Object Container File transcoder.
 //
-// The writer schema is parsed by github.com/hamba/avro/v2. Records are not
+// The writer schema is parsed by github.com/iskorotkov/avro/v2. Records are not
 // decoded into generic maps (what the Python tool does with fastavro, and what
-// hamba's generic API does — 5x slower here, see bench/REPORT.md): we walk the
+// the library's generic API does — 5x slower here, see bench/REPORT.md): we walk the
 // binary datum guided by the schema and byte-copy every subtree that holds no
 // path to rewrite.
 // Only the target string fields are decoded, rewritten and re-encoded. The
@@ -21,7 +21,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hamba/avro/v2"
+	"github.com/iskorotkov/avro/v2"
 
 	"github.com/klauspost/compress/flate"
 	"github.com/klauspost/compress/snappy"
@@ -97,9 +97,9 @@ var (
 	)
 )
 
-// ---- schema: parsed and validated by github.com/hamba/avro/v2 ----
+// ---- schema: parsed and validated by github.com/iskorotkov/avro/v2 ----
 
-// parseSchema lets hamba parse the writer schema (names, namespaces, named
+// parseSchema lets the avro library parse the writer schema (names, namespaces, named
 // references, logical types) and flattens it into the walker's node tree.
 // Results are memoised by schema text: a table's manifests share a handful of schemas.
 func parseSchema(raw []byte) (*node, error) {

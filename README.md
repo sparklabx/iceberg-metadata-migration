@@ -46,7 +46,7 @@ Credentials and endpoints come from the standard AWS SDK settings. For an emulat
 4. **Write.** Writes to `_migrated/` in order: all manifests, then all manifest lists, then `metadata.json`. Each layer is uploaded concurrently.
 5. **Register.** Creates the Glue table, or updates `metadata_location` if it already exists, using `VersionId` for optimistic locking with `SkipArchive`.
 
-**Avro handling.** [hamba/avro/v2](https://github.com/hamba/avro) parses the writer schema. Records are not decoded: a schema-guided walker copies everything byte-for-byte except the path strings it rewrites. The writer schema (including `field-id`s), the codec (null/deflate/snappy/zstandard) and Iceberg's header metadata (`schema`, `partition-spec`, `format-version`, `content`, …) are kept unchanged.
+**Avro handling.** [iskorotkov/avro/v2](https://github.com/iskorotkov/avro) (maintained fork of hamba/avro) parses the writer schema. Records are not decoded: a schema-guided walker copies everything byte-for-byte except the path strings it rewrites. The writer schema (including `field-id`s), the codec (null/deflate/snappy/zstandard) and Iceberg's header metadata (`schema`, `partition-spec`, `format-version`, `content`, …) are kept unchanged.
 
 ## Layout
 

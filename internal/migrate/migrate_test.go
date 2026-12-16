@@ -8,8 +8,8 @@ import (
 
 	"encoding/json/v2"
 
-	"github.com/hamba/avro/v2"
-	"github.com/hamba/avro/v2/ocf"
+	"github.com/iskorotkov/avro/v2"
+	"github.com/iskorotkov/avro/v2/ocf"
 )
 
 const manifestSchema = `{"type":"record","name":"manifest_entry","fields":[
@@ -170,7 +170,7 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
-// unwrap returns the value of a union in either hamba form: bare or {type: v}.
+// unwrap returns the value of a union in either avro-library form: bare or {type: v}.
 func unwrap(v any) any {
 	if m, ok := v.(map[string]any); ok && len(m) == 1 {
 		for _, x := range m {

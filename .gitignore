@@ -107,3 +107,6 @@ docs/superpowers/
 
 # Claude Code
 .claude/
+go/bin/
+bench/.work/
+bench/results/raw/

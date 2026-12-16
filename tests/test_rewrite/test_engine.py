@@ -250,7 +250,7 @@ def test_rewrite_engine_manifest_list_avro_roundtrip(s3_client):
     rewritten_bytes = result.manifest_list_bytes[migrated_key(ml_key)]
 
     # Read back the serialized Avro bytes
-    schema, records, codec = load_avro_with_schema(rewritten_bytes)
+    schema, records, codec, _ = load_avro_with_schema(rewritten_bytes)
     assert len(records) == 1
     # manifest_path should NOT contain s3a://minio-bucket anymore
     assert "s3a://minio-bucket" not in records[0]["manifest_path"]
@@ -275,7 +275,7 @@ def test_rewrite_engine_manifest_avro_roundtrip(s3_client):
     rewritten_bytes = result.manifest_bytes[migrated_key(manifest_key)]
 
     # Read back the serialized Avro bytes
-    schema, records, codec = load_avro_with_schema(rewritten_bytes)
+    schema, records, codec, _ = load_avro_with_schema(rewritten_bytes)
     assert len(records) == 1
     # file_path should NOT contain s3a://minio-bucket anymore
     assert "s3a://minio-bucket" not in records[0]["data_file"]["file_path"]
@@ -362,8 +362,88 @@ def test_rewrite_engine_preserves_avro_codec(s3_client):
     engine = RewriteEngine(CONFIG)
     result = engine.rewrite(graph, s3_client, BUCKET, TABLE_PREFIX)
     for avro_bytes in result.manifest_list_bytes.values():
-        _, _, codec = load_avro_with_schema(avro_bytes)
+        _, _, codec, _ = load_avro_with_schema(avro_bytes)
         assert codec == "null"
     for avro_bytes in result.manifest_bytes.values():
-        _, _, codec = load_avro_with_schema(avro_bytes)
+        _, _, codec, _ = load_avro_with_schema(avro_bytes)
         assert codec == "null"
+
+
+# ---------------------------------------------------------------------------
+# Regression: Iceberg Avro header metadata survives the rewrite
+# ---------------------------------------------------------------------------
+def test_rewrite_engine_preserves_avro_header_metadata(s3_client):
+    """partition-spec / format-version / content header keys are written back."""
+    setup_bucket(s3_client)
+    _, _, manifest_key = build_simple_table(s3_client)
+    raw = s3_client.get_object(Bucket=BUCKET, Key=manifest_key)["Body"].read()
+    reader = fastavro.reader(io.BytesIO(raw))
+    header = {"partition-spec": "[]", "format-version": "2", "content": "data"}
+    buf = io.BytesIO()
+    fastavro.writer(buf, reader.writer_schema, list(reader), metadata=header)
+    upload_bytes(s3_client, manifest_key, buf.getvalue())
+
+    graph = load_metadata_graph(s3_client, BUCKET, TABLE_PREFIX)
+    result = RewriteEngine(CONFIG).rewrite(graph, s3_client, BUCKET, TABLE_PREFIX)
+
+    out = fastavro.reader(io.BytesIO(result.manifest_bytes[migrated_key(manifest_key)]))
+    assert {k: out.metadata[k] for k in header} == header
+
+
+# ---------------------------------------------------------------------------
+# Regression: byte scans look inside compressed Avro blocks
+# ---------------------------------------------------------------------------
+def test_validation_and_counts_see_inside_deflate_blocks(s3_client):
+    """A stale path inside a deflate block fails validation; rewritten paths are counted."""
+    from iceberg_migrate.output.formatter import count_rewritten_paths
+    from iceberg_migrate.validation.validator import validate_rewrite
+
+    setup_bucket(s3_client)
+    build_simple_table(s3_client)
+    graph = load_metadata_graph(s3_client, BUCKET, TABLE_PREFIX)
+    result = RewriteEngine(CONFIG).rewrite(graph, s3_client, BUCKET, TABLE_PREFIX)
+
+    def deflate_manifest(paths: list[str]) -> bytes:
+        plain = fastavro.reader(io.BytesIO(make_manifest_avro(paths)))
+        buf = io.BytesIO()
+        fastavro.writer(buf, plain.writer_schema, list(plain), codec="deflate")
+        return buf.getvalue()
+
+    key = next(iter(result.manifest_bytes))
+    good = deflate_manifest([f"{DST_PREFIX}/data/a.parquet"] * 50)
+    assert b"s3://aws-bucket" not in good  # paths are invisible in compressed bytes
+    result.manifest_bytes[key] = good
+    total, _ = count_rewritten_paths(result, CONFIG)
+    assert total >= 50
+
+    result.manifest_bytes[key] = deflate_manifest(
+        [f"{SRC_PREFIX}/data/stale.parquet"] * 50
+    )
+    validation = validate_rewrite(result.source_graph, result, "s3a://minio-bucket")
+    assert not validation.passed
+    assert validation.residual_prefix_count == 50
+
+
+# ---------------------------------------------------------------------------
+# Regression: count check compares against the loaded source graph
+# ---------------------------------------------------------------------------
+def test_rewrite_result_carries_all_snapshot_source_graph(s3_client):
+    """source_graph is the pre-rewrite all-snapshot graph, so the count check is real."""
+    from iceberg_migrate.validation.validator import validate_rewrite
+
+    setup_bucket(s3_client)
+    build_simple_table(s3_client)
+    graph = load_metadata_graph(s3_client, BUCKET, TABLE_PREFIX)
+    result = RewriteEngine(CONFIG).rewrite(graph, s3_client, BUCKET, TABLE_PREFIX)
+
+    assert result.source_graph is not result.graph
+    assert (
+        result.source_graph.manifests[0].s3_key
+        == f"{TABLE_PREFIX}/metadata/manifest-1.avro"
+    )
+    assert validate_rewrite(result.source_graph, result, "s3a://minio-bucket").passed
+
+    result.graph.manifests.pop()  # a rewrite that lost a manifest must now fail
+    validation = validate_rewrite(result.source_graph, result, "s3a://minio-bucket")
+    assert not validation.passed
+    assert "Manifest count mismatch" in validation.errors[0]

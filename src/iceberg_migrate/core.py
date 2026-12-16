@@ -125,7 +125,7 @@ def run_migration(params: MigrationParams) -> MigrationSummary:
         graph = load_metadata_graph(s3_client, bucket, table_key)
         engine = RewriteEngine(config)
         result = engine.rewrite(graph, s3_client, bucket, table_key)
-        validation = validate_rewrite(result.graph, result, source_prefix)
+        validation = validate_rewrite(result.source_graph, result, source_prefix)
         if not validation.passed:
             raise FatalMigrationError(
                 f"Validation failed before write: {'; '.join(validation.errors)}"

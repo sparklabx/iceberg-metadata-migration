@@ -87,6 +87,7 @@ class RewriteResult:
     metadata_bytes: bytes
     manifest_list_bytes: dict[str, bytes]  # s3_key -> rewritten Avro bytes
     manifest_bytes: dict[str, bytes]  # s3_key -> rewritten Avro bytes
+    source_graph: IcebergMetadataGraph  # all-snapshot graph before rewriting
 
     def __init__(
         self,
@@ -94,8 +95,10 @@ class RewriteResult:
         metadata_bytes: bytes,
         manifest_list_bytes: dict[str, bytes],  # s3_key -> rewritten Avro bytes
         manifest_bytes: dict[str, bytes],  # s3_key -> rewritten Avro bytes
+        source_graph: IcebergMetadataGraph | None = None,
     ):
         self.graph = graph
+        self.source_graph = source_graph if source_graph is not None else graph
         self.metadata_bytes = metadata_bytes
         self.manifest_list_bytes = manifest_list_bytes
         self.manifest_bytes = manifest_bytes
@@ -193,7 +196,7 @@ class RewriteEngine:
             )
             rewritten_ml_list.append(new_ml)
             ml_bytes_map[ml.s3_key] = self._serialize_avro(
-                ml.avro_schema, new_records, ml.codec
+                ml.avro_schema, new_records, ml.codec, ml.metadata
             )
 
         # Step 4: Rewrite all manifest records and serialize to Avro
@@ -208,7 +211,7 @@ class RewriteEngine:
             )
             rewritten_m_list.append(new_m)
             m_bytes_map[m.s3_key] = self._serialize_avro(
-                m.avro_schema, new_records, m.codec
+                m.avro_schema, new_records, m.codec, m.metadata
             )
 
         # Step 6: Remap all keys to _migrated/ paths
@@ -254,13 +257,17 @@ class RewriteEngine:
             metadata_bytes=metadata_bytes,
             manifest_list_bytes=migrated_ml_bytes,
             manifest_bytes=migrated_m_bytes,
+            source_graph=full_graph,
         )
 
     @staticmethod
     def _serialize_avro(
-        schema: dict[str, Any], records: list[dict[str, Any]], codec: str = "null"
+        schema: dict[str, Any],
+        records: list[dict[str, Any]],
+        codec: str = "null",
+        metadata: dict[str, str] | None = None,
     ) -> bytes:
-        """Serialize records to Avro bytes using the given writer schema and codec."""
+        """Serialize records to Avro bytes with the writer schema, codec and header metadata."""
         buf = io.BytesIO()
-        fastavro.writer(buf, schema, records, codec=codec)
+        fastavro.writer(buf, schema, records, codec=codec, metadata=metadata)
         return buf.getvalue()

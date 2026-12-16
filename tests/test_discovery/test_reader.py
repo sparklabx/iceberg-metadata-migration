@@ -83,7 +83,7 @@ def setup_bucket(s3_client) -> None:
 def test_load_avro_with_schema_returns_schema_and_records():
     """load_avro_with_schema returns a (dict, list, str) tuple with non-empty schema."""
     avro_bytes = make_manifest_list_avro(["s3://bucket/metadata/manifest-1.avro"])
-    schema, records, codec = load_avro_with_schema(avro_bytes)
+    schema, records, codec, _ = load_avro_with_schema(avro_bytes)
     assert isinstance(schema, dict), "writer_schema should be a dict"
     assert len(schema) > 0, "writer_schema should not be empty"
     assert isinstance(records, list)
@@ -300,7 +300,7 @@ def test_load_metadata_graph_gzip_metadata(s3_client):
 def test_load_avro_with_schema_returns_codec():
     """load_avro_with_schema returns (schema, records, codec) 3-tuple."""
     avro_bytes = make_manifest_list_avro(["s3://bucket/metadata/m.avro"])
-    schema, records, codec = load_avro_with_schema(avro_bytes)
+    schema, records, codec, _ = load_avro_with_schema(avro_bytes)
     assert isinstance(codec, str)
     assert codec in ("null", "deflate", "snappy", "zstandard", "zstd", "brotli", "lz4")
 

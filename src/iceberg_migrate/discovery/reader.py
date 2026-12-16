@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
 def load_avro_with_schema(
     data: bytes,
-) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
-    """Read Avro bytes and return the writer schema, all records, and the codec.
+) -> tuple[dict[str, Any], list[dict[str, Any]], str, dict[str, str]]:
+    """Read Avro bytes and return the writer schema, records, codec and header metadata.
 
     The writer_schema is captured *before* iterating to ensure fastavro does
     not discard it mid-stream.
@@ -40,8 +40,9 @@ def load_avro_with_schema(
         data: Raw Avro file bytes.
 
     Returns:
-        A (writer_schema, records, codec) tuple where writer_schema is a dict,
-        records is a list of dicts, and codec is the Avro container codec string.
+        A (writer_schema, records, codec, metadata) tuple. metadata holds the
+        container's user keys (Iceberg writes schema, partition-spec,
+        partition-spec-id, format-version, content); avro.* keys are excluded.
 
     Raises:
         ValueError: If the Avro file has no embedded writer schema (invalid for Iceberg).
@@ -61,7 +62,26 @@ def load_avro_with_schema(
     codec: str = (
         codec_raw.decode("utf-8") if isinstance(codec_raw, bytes) else str(codec_raw)
     )
-    return writer_schema, records, codec
+    metadata = {
+        k: v.decode("utf-8") if isinstance(v, bytes) else str(v)
+        for k, v in reader.metadata.items()
+        if not k.startswith("avro.")
+    }
+    return writer_schema, records, codec, metadata
+
+
+def avro_block_payload(data: bytes) -> bytes:
+    """Return the decompressed data blocks of an Avro container file.
+
+    Byte-level scans (residual-prefix validation, rewritten-path counts) must
+    run on this, not the raw file: inside deflate/zstd blocks paths are not
+    visible as plain bytes.
+    """
+    return b"".join(
+        # bytes_ (decompressed block data) exists at runtime but not in fastavro's stubs
+        block.bytes_.getvalue()  # pyright: ignore[reportAttributeAccessIssue]
+        for block in fastavro.block_reader(io.BytesIO(data))
+    )
 
 
 def resolve_avro_key(uri: str, table_prefix: str) -> str:
@@ -141,13 +161,16 @@ def load_metadata_graph(
 
     manifest_list_key = resolve_avro_key(manifest_list_uri, table_prefix)
     manifest_list_bytes = get_s3_object_bytes(s3_client, bucket, manifest_list_key)
-    ml_schema, ml_records, ml_codec = load_avro_with_schema(manifest_list_bytes)
+    ml_schema, ml_records, ml_codec, ml_meta = load_avro_with_schema(
+        manifest_list_bytes
+    )
 
     manifest_list_file = ManifestListFile(
         s3_key=manifest_list_key,
         avro_schema=ml_schema,
         records=ml_records,
         codec=ml_codec,
+        metadata=ml_meta,
     )
     graph.manifest_lists.append(manifest_list_file)
 
@@ -159,13 +182,14 @@ def load_metadata_graph(
 
         manifest_key = resolve_avro_key(manifest_path, table_prefix)
         manifest_bytes = get_s3_object_bytes(s3_client, bucket, manifest_key)
-        m_schema, m_records, m_codec = load_avro_with_schema(manifest_bytes)
+        m_schema, m_records, m_codec, m_meta = load_avro_with_schema(manifest_bytes)
 
         manifest_file = ManifestFile(
             s3_key=manifest_key,
             avro_schema=m_schema,
             records=m_records,
             codec=m_codec,
+            metadata=m_meta,
         )
         graph.manifests.append(manifest_file)
 

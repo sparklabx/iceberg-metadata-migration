@@ -15,6 +15,9 @@ class ManifestListFile(BaseModel):
     avro_schema: dict[str, Any]  # writer_schema preserved for Phase 2 round-trip writes
     records: list[dict[str, Any]]  # Each record has 'manifest_path' field
     codec: str = "null"  # Avro container codec — preserved for round-trip fidelity
+    metadata: dict[
+        str, str
+    ] = {}  # Iceberg Avro header keys (partition-spec, schema, ...)
 
 
 class ManifestFile(BaseModel):
@@ -27,6 +30,9 @@ class ManifestFile(BaseModel):
     avro_schema: dict[str, Any]  # writer_schema preserved for Phase 2 round-trip writes
     records: list[dict[str, Any]]  # Each record has 'data_file' dict with 'file_path'
     codec: str = "null"  # Avro container codec — preserved for round-trip fidelity
+    metadata: dict[
+        str, str
+    ] = {}  # Iceberg Avro header keys (partition-spec, schema, ...)
 
 
 class IcebergMetadataGraph(BaseModel):

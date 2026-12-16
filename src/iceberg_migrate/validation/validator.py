@@ -16,6 +16,7 @@ from typing import Any
 import orjson
 from pydantic import BaseModel
 
+from iceberg_migrate.discovery.reader import avro_block_payload
 from iceberg_migrate.models import IcebergMetadataGraph
 from iceberg_migrate.rewrite.engine import RewriteResult
 
@@ -118,17 +119,20 @@ def _scan_residual_prefix(
 ) -> int:
     """Count occurrences of src_prefix across all rewritten file bytes.
 
-    Scans metadata_bytes + all manifest_list_bytes + all manifest_bytes.
+    Scans metadata_bytes + the decompressed blocks of every manifest list and
+    manifest (compressed bytes would hide paths inside deflate/zstd blocks).
     Appends an error message if any occurrences found.
 
     Returns total occurrence count (0 on success).
     """
     needle = src_prefix.encode("utf-8")
-    all_blobs = (
-        [result.metadata_bytes]
-        + list(result.manifest_list_bytes.values())
-        + list(result.manifest_bytes.values())
-    )
+    all_blobs = [result.metadata_bytes] + [
+        avro_block_payload(b)
+        for b in (
+            *result.manifest_list_bytes.values(),
+            *result.manifest_bytes.values(),
+        )
+    ]
     count = sum(blob.count(needle) for blob in all_blobs)
     if count > 0:
         errors.append(

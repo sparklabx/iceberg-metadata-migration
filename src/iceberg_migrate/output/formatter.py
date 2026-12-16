@@ -22,6 +22,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from iceberg_migrate.discovery.reader import avro_block_payload
+
 if TYPE_CHECKING:
     from iceberg_migrate.rewrite.config import RewriteConfig
     from iceberg_migrate.rewrite.engine import RewriteResult
@@ -216,14 +218,11 @@ def count_rewritten_paths(
         filename = result.graph.metadata_s3_key.split("/")[-1]
         total_count += _count_file(filename, result.metadata_bytes)
 
-    # Count in manifest list bytes
-    for key, data in result.manifest_list_bytes.items():
-        filename = key.split("/")[-1]
-        total_count += _count_file(filename, data)
-
-    # Count in manifest bytes
-    for key, data in result.manifest_bytes.items():
-        filename = key.split("/")[-1]
-        total_count += _count_file(filename, data)
+    # Count in manifest list + manifest Avro files (decompressed blocks: paths
+    # inside deflate/zstd blocks are not visible in the raw bytes)
+    for avro_files in (result.manifest_list_bytes, result.manifest_bytes):
+        for key, data in avro_files.items():
+            filename = key.split("/")[-1]
+            total_count += _count_file(filename, avro_block_payload(data))
 
     return total_count, verbose_lines

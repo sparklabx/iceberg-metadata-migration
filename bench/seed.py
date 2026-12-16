@@ -17,7 +17,13 @@ from pyiceberg.catalog.sql import SqlCatalog
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.transforms import IdentityTransform
-from pyiceberg.types import DoubleType, LongType, NestedField, StringType, TimestamptzType
+from pyiceberg.types import (
+    DoubleType,
+    LongType,
+    NestedField,
+    StringType,
+    TimestamptzType,
+)
 
 ENDPOINT = os.environ.get("AWS_ENDPOINT_URL_S3", "http://localhost:9000")
 SRC, DST = "src-bucket", "dst-bucket"
@@ -82,15 +88,21 @@ def main() -> None:
         table.append(batch)
 
     # Simulate the data sync: copy everything src -> dst, same keys.
-    prefix = table.location().split(f"s3://{SRC}/", 1)[1]
+    prefix = table.location().split(f"s3://{SRC}/", 1)[1] + "/"
     pages = s3.get_paginator("list_objects_v2").paginate(Bucket=SRC, Prefix=prefix)
     copied = 0
     for page in pages:
         for obj in page.get("Contents", []):
-            s3.copy_object(Bucket=DST, Key=obj["Key"], CopySource={"Bucket": SRC, "Key": obj["Key"]})
+            s3.copy_object(
+                Bucket=DST,
+                Key=obj["Key"],
+                CopySource={"Bucket": SRC, "Key": obj["Key"]},
+            )
             copied += 1
-    print(f"{name}: {snapshots} snapshots x {files} files, codec={codec}, copied {copied} objects")
-    print(f"table_location=s3://{DST}/{prefix}")
+    print(
+        f"{name}: {snapshots} snapshots x {files} files, codec={codec}, copied {copied} objects"
+    )
+    print(f"table_location=s3://{DST}/{prefix.rstrip('/')}")
 
 
 if __name__ == "__main__":

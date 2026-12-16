@@ -203,3 +203,39 @@ check:
     uv run ruff format --check .
     uv run basedpyright src/
     uv run pytest tests/ -x --ignore=tests/integration
+
+# ---------------------------------------------------------------------------
+# Go port (go/) + Python-vs-Go benchmark (bench/, see bench/REPORT.md)
+# ---------------------------------------------------------------------------
+
+# Build the Go CLI (Go 1.27, PGO from go/cmd/iceberg-migrate/default.pgo)
+go-build:
+    cd go && GOTOOLCHAIN=go1.27.2 go build -pgo=auto -o bin/iceberg-migrate ./cmd/iceberg-migrate
+
+# Go unit tests
+go-test:
+    cd go && GOTOOLCHAIN=go1.27.2 go vet ./... && GOTOOLCHAIN=go1.27.2 go test ./...
+
+# Start RustFS (S3, :9000) and Moto server (AWS emulator for Glue, :5000)
+bench-up:
+    docker run -d --name rustfs -p 9000:9000 -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin rustfs/rustfs:latest
+    docker run -d --name moto -p 5000:5000 motoserver/moto:latest
+
+# Stop the benchmark emulators
+bench-down:
+    docker rm -f rustfs moto
+
+# Seed tables, check Python/Go output equivalence, run the benchmark
+bench: go-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . bench/env.sh
+    uv pip install -q 'pyiceberg[sql-sqlite,pyarrow]==0.11.1'
+    uv run python -c "import boto3; boto3.client('glue').create_database(DatabaseInput={'Name':'bench'})" || true
+    uv run python bench/seed.py small 10 10 deflate
+    uv run python bench/seed.py medium_null 100 20 null
+    uv run python bench/seed.py medium 100 20 deflate
+    uv run python bench/seed.py medium_zstd 100 20 zstd
+    uv run python bench/seed.py large 300 50 deflate
+    for t in small medium_null medium medium_zstd large; do uv run python bench/compare.py $t; done
+    uv run python bench/run.py 5 small medium medium_null medium_zstd large

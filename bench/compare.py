@@ -25,16 +25,25 @@ s3 = boto3.client("s3")
 
 def args(name: str, glue_table: str) -> list[str]:
     return [
-        "--table-location", f"s3://{BUCKET}/warehouse/bench/{name}",
-        "--source-prefix", "s3://src-bucket/warehouse",
-        "--dest-prefix", f"s3://{BUCKET}/warehouse",
-        "--glue-database", "bench", "--glue-table", glue_table, "--json",
+        "--table-location",
+        f"s3://{BUCKET}/warehouse/bench/{name}",
+        "--source-prefix",
+        "s3://src-bucket/warehouse",
+        "--dest-prefix",
+        f"s3://{BUCKET}/warehouse",
+        "--glue-database",
+        "bench",
+        "--glue-table",
+        glue_table,
+        "--json",
     ]
 
 
 def snapshot(prefix: str) -> dict[str, bytes]:
     out = {}
-    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix):
+    for page in s3.get_paginator("list_objects_v2").paginate(
+        Bucket=BUCKET, Prefix=prefix
+    ):
         for o in page.get("Contents", []):
             out[o["Key"]] = s3.get_object(Bucket=BUCKET, Key=o["Key"])["Body"].read()
     return out
@@ -47,7 +56,9 @@ def clear(prefix: str) -> None:
 
 def avro(data: bytes):
     r = fastavro.reader(io.BytesIO(data))
-    meta = {k: v for k, v in r.metadata.items() if k not in ("avro.schema", "avro.codec")}
+    meta = {
+        k: v for k, v in r.metadata.items() if k not in ("avro.schema", "avro.codec")
+    }
     return r.writer_schema, r.metadata.get("avro.codec", "null"), list(r), meta
 
 
@@ -55,9 +66,14 @@ def main() -> None:
     name = sys.argv[1]
     prefix = f"warehouse/bench/{name}/_migrated/"
     outs, summaries = {}, {}
-    for tool, cmd in (("py", ["uv", "run", "iceberg-migrate"]), ("go", ["go/bin/iceberg-migrate"])):
+    for tool, cmd in (
+        ("py", ["uv", "run", "iceberg-migrate"]),
+        ("go", ["go/bin/iceberg-migrate"]),
+    ):
         clear(prefix)
-        p = subprocess.run(cmd + args(name, f"{name}_{tool}"), capture_output=True, text=True)
+        p = subprocess.run(
+            cmd + args(name, f"{name}_{tool}"), capture_output=True, text=True
+        )
         assert p.returncode == 0, (tool, p.stdout, p.stderr)
         summaries[tool] = json.loads(p.stdout)
         outs[tool] = snapshot(prefix)
@@ -75,7 +91,9 @@ def main() -> None:
         assert ps == gs, f"schema differs: {key}"
         assert pc == gc, f"codec differs: {key}"
         assert pr == gr, f"records differ: {key}"
-        orig = s3.get_object(Bucket=BUCKET, Key=key.replace("_migrated/", ""))["Body"].read()
+        orig = s3.get_object(Bucket=BUCKET, Key=key.replace("_migrated/", ""))[
+            "Body"
+        ].read()
         original_meta = avro(orig)[3]
         assert gmeta == original_meta, f"go dropped header metadata: {key}"
         avro_files += 1

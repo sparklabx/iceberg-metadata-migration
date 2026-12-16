@@ -410,4 +410,3 @@ func writeAll(ctx context.Context, c s3API, bucket string, r *Result, conc int, 
 	s.MetadataWritten = 1
 	return nil
 }
-

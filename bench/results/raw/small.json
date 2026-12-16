@@ -1,0 +1,71 @@
+{
+  "table": "small",
+  "runs": 5,
+  "results": {
+    "python": {
+      "wall": 0.7702212389999659,
+      "internal": 0.3381471090001469,
+      "cpu": 0.5866619999999999,
+      "rss_mb": 77.203125,
+      "wall_min": 0.5938982079999278,
+      "counts": {
+        "manifests_written": 10,
+        "manifest_lists_written": 10,
+        "metadata_written": 1,
+        "paths_rewritten": 21
+      }
+    },
+    "go": {
+      "wall": 0.08238163600003645,
+      "internal": 0.076559875,
+      "cpu": 0.06833499999999999,
+      "rss_mb": 23.12109375,
+      "wall_min": 0.06349877499997092,
+      "counts": {
+        "manifest_lists_written": 10,
+        "manifests_written": 10,
+        "metadata_written": 1,
+        "paths_rewritten": 22
+      }
+    },
+    "go-serial": {
+      "wall": 0.13066178600001876,
+      "internal": 0.124141011,
+      "cpu": 0.057516,
+      "rss_mb": 20.96484375,
+      "wall_min": 0.11168184200005271,
+      "counts": {
+        "manifest_lists_written": 10,
+        "manifests_written": 10,
+        "metadata_written": 1,
+        "paths_rewritten": 22
+      }
+    },
+    "go-nopgo": {
+      "wall": 0.07304573099986555,
+      "internal": 0.067169404,
+      "cpu": 0.073794,
+      "rss_mb": 23.56640625,
+      "wall_min": 0.0662058390000766,
+      "counts": {
+        "manifest_lists_written": 10,
+        "manifests_written": 10,
+        "metadata_written": 1,
+        "paths_rewritten": 22
+      }
+    },
+    "go-hamba-generic": {
+      "wall": 0.1053522059999068,
+      "internal": 0.098037093,
+      "cpu": 0.15254099999999998,
+      "rss_mb": 25.88671875,
+      "wall_min": 0.0797818119999647,
+      "counts": {
+        "manifest_lists_written": 10,
+        "manifests_written": 10,
+        "metadata_written": 1,
+        "paths_rewritten": 22
+      }
+    }
+  }
+}

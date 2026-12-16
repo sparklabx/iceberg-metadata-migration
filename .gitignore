@@ -109,4 +109,3 @@ docs/superpowers/
 .claude/
 go/bin/
 bench/.work/
-bench/results/raw/

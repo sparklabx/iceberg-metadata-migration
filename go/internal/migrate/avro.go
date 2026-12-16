@@ -2,9 +2,11 @@ package migrate
 
 // Avro Object Container File transcoder.
 //
-// Instead of decoding every record into generic maps and re-encoding (what the
-// Python tool does with fastavro), we walk the binary datum guided by the
-// writer schema and byte-copy every subtree that holds no path to rewrite.
+// The writer schema is parsed by github.com/hamba/avro/v2. Records are not
+// decoded into generic maps (what the Python tool does with fastavro, and what
+// hamba's generic API does — 5x slower here, see bench/REPORT.md): we walk the
+// binary datum guided by the schema and byte-copy every subtree that holds no
+// path to rewrite.
 // Only the target string fields are decoded, rewritten and re-encoded. The
 // original header metadata (Iceberg's schema / partition-spec / format-version
 // keys), schema JSON, codec and sync marker are kept verbatim.
@@ -19,7 +21,7 @@ import (
 	"strings"
 	"sync"
 
-	"encoding/json/v2"
+	"github.com/hamba/avro/v2"
 
 	"github.com/klauspost/compress/flate"
 	"github.com/klauspost/compress/snappy"
@@ -95,122 +97,63 @@ var (
 	)
 )
 
-// ---- schema parsing ----
+// ---- schema: parsed and validated by github.com/hamba/avro/v2 ----
 
-type schemaParser struct{ named map[string]*node }
-
+// parseSchema lets hamba parse the writer schema (names, namespaces, named
+// references, logical types) and flattens it into the walker's node tree.
+// Results are memoised by schema text: a table's manifests share a handful of schemas.
 func parseSchema(raw []byte) (*node, error) {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
+	if n, ok := schemaNodes.Load(string(raw)); ok {
+		return n.(*node), nil
+	}
+	// Fresh cache per file: Iceberg reuses record names (r2, r102) with
+	// different shapes across partition specs.
+	s, err := avro.ParseBytesWithCache(raw, "", &avro.SchemaCache{})
+	if err != nil {
 		return nil, fmt.Errorf("invalid avro schema: %w", err)
 	}
-	p := &schemaParser{named: map[string]*node{}}
-	return p.parse(v, "")
+	n := toNode(s, map[avro.Schema]*node{})
+	schemaNodes.Store(string(raw), n)
+	return n, nil
 }
 
-func fullName(name, ns string) string {
-	if strings.Contains(name, ".") || ns == "" {
-		return name
-	}
-	return ns + "." + name
-}
+var schemaNodes sync.Map // schema JSON -> *node (immutable once built)
 
-func (p *schemaParser) parse(v any, ns string) (*node, error) {
-	switch s := v.(type) {
-	case string:
-		return p.primitive(s, ns)
-	case []any:
-		u := &node{kind: kUnion}
-		for _, b := range s {
-			n, err := p.parse(b, ns)
-			if err != nil {
-				return nil, err
-			}
-			u.branches = append(u.branches, n)
+func toNode(s avro.Schema, seen map[avro.Schema]*node) *node {
+	if r, ok := s.(*avro.RefSchema); ok {
+		s = r.Schema()
+	}
+	if n := seen[s]; n != nil { // recursive / repeated named types
+		return n
+	}
+	n := &node{}
+	seen[s] = n
+	switch s := s.(type) {
+	case *avro.RecordSchema:
+		n.kind = kRecord
+		for _, f := range s.Fields() {
+			n.fields = append(n.fields, field{f.Name(), toNode(f.Type(), seen)})
 		}
-		return u, nil
-	case map[string]any:
-		typ, _ := s["type"].(string)
-		if typ == "" { // {"type": {...}} or {"type": [...]}
-			return p.parse(s["type"], ns)
+	case *avro.UnionSchema:
+		n.kind = kUnion
+		for _, b := range s.Types() {
+			n.branches = append(n.branches, toNode(b, seen))
 		}
-		name, _ := s["name"].(string)
-		if nsv, ok := s["namespace"].(string); ok {
-			ns = nsv
-		}
-		switch typ {
-		case "record", "error":
-			n := &node{kind: kRecord}
-			fn := fullName(name, ns)
-			if i := strings.LastIndex(fn, "."); i >= 0 {
-				ns = fn[:i]
-			}
-			p.register(fn, n)
-			fs, _ := s["fields"].([]any)
-			for _, f := range fs {
-				fm, ok := f.(map[string]any)
-				if !ok {
-					return nil, errors.New("invalid avro record field")
-				}
-				fname, _ := fm["name"].(string)
-				fnode, err := p.parse(fm["type"], ns)
-				if err != nil {
-					return nil, err
-				}
-				n.fields = append(n.fields, field{fname, fnode})
-			}
-			return n, nil
-		case "enum":
-			n := &node{kind: kEnum}
-			p.register(fullName(name, ns), n)
-			return n, nil
-		case "fixed":
-			size, _ := s["size"].(float64)
-			n := &node{kind: kFixed, size: int(size)}
-			p.register(fullName(name, ns), n)
-			return n, nil
-		case "array":
-			c, err := p.parse(s["items"], ns)
-			return &node{kind: kArray, child: c}, err
-		case "map":
-			c, err := p.parse(s["values"], ns)
-			return &node{kind: kMap, child: c}, err
-		default: // primitive with logicalType etc.
-			return p.primitive(typ, ns)
-		}
+	case *avro.ArraySchema:
+		n.kind, n.child = kArray, toNode(s.Items(), seen)
+	case *avro.MapSchema:
+		n.kind, n.child = kMap, toNode(s.Values(), seen)
+	case *avro.FixedSchema:
+		n.kind, n.size = kFixed, s.Size()
+	case *avro.EnumSchema:
+		n.kind = kEnum
+	default:
+		n.kind = map[avro.Type]kind{
+			avro.Null: kNull, avro.Boolean: kBoolean, avro.Int: kInt, avro.Long: kInt,
+			avro.Float: kFloat, avro.Double: kDouble, avro.Bytes: kBytes, avro.String: kBytes,
+		}[s.Type()]
 	}
-	return nil, fmt.Errorf("unsupported avro schema element %T", v)
-}
-
-func (p *schemaParser) register(fn string, n *node) {
-	p.named[fn] = n
-	if i := strings.LastIndex(fn, "."); i >= 0 {
-		p.named[fn[i+1:]] = n // tolerate unqualified references
-	}
-}
-
-func (p *schemaParser) primitive(s, ns string) (*node, error) {
-	switch s {
-	case "null":
-		return &node{kind: kNull}, nil
-	case "boolean":
-		return &node{kind: kBoolean}, nil
-	case "int", "long":
-		return &node{kind: kInt}, nil
-	case "float":
-		return &node{kind: kFloat}, nil
-	case "double":
-		return &node{kind: kDouble}, nil
-	case "bytes", "string":
-		return &node{kind: kBytes}, nil
-	}
-	if n := p.named[fullName(s, ns)]; n != nil {
-		return n, nil
-	}
-	if n := p.named[s]; n != nil {
-		return n, nil
-	}
-	return nil, fmt.Errorf("unknown avro type %q", s)
+	return n
 }
 
 // ---- binary walker ----
@@ -435,6 +378,7 @@ func RewriteAvro(data []byte, targets *target, rewrite func(string) string) (out
 var (
 	zdec, _      = zstd.NewReader(nil, zstd.WithDecoderConcurrency(0))
 	zenc, _      = zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+	flateReaders = sync.Pool{New: func() any { return flate.NewReader(bytes.NewReader(nil)) }}
 	flateWriters = sync.Pool{New: func() any { w, _ := flate.NewWriter(nil, flate.DefaultCompression); return w }}
 )
 
@@ -443,9 +387,14 @@ func decompress(codec string, b []byte) ([]byte, error) {
 	case "null":
 		return b, nil
 	case "deflate":
-		r := flate.NewReader(bytes.NewReader(b))
-		defer r.Close()
-		return io.ReadAll(r)
+		r := flateReaders.Get().(io.ReadCloser)
+		defer flateReaders.Put(r)
+		if err := r.(flate.Resetter).Reset(bytes.NewReader(b), nil); err != nil {
+			return nil, err
+		}
+		out := bytes.NewBuffer(make([]byte, 0, 4*len(b)))
+		_, err := out.ReadFrom(r)
+		return out.Bytes(), err
 	case "snappy":
 		if len(b) < 4 {
 			return nil, errShort
